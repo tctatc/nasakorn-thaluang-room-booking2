@@ -16,6 +16,8 @@ import { cn } from '../../lib/cn';
 import { endTimeOptions, startTimeOptions } from '../booking/timeOptions';
 
 const DAYS = 14;
+/** ย้อนดูการใช้ห้องที่ผ่านมาได้กี่วัน (เช่นรายการที่บันทึกจากใบคำขอกระดาษ) — วันที่ผ่านแล้วดูได้อย่างเดียว จองไม่ได้ */
+const HISTORY_DAYS = 90;
 const thai = (key: string, options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat('th-TH', { ...options, timeZone: 'Asia/Bangkok' }).format(new Date(`${key}T12:00:00+07:00`));
 const hhmm = (minutes: number) => formatTimeOfDay(minutes);
@@ -28,6 +30,7 @@ const hhmm = (minutes: number) => formatTimeOfDay(minutes);
 export function AvailabilityBoard({ rooms, settings }: { rooms: DemoRoom[]; settings: SystemSettings }) {
   const { api } = useApp();
   const today = toDateKey(new Date());
+  const earliest = addDaysToDateKey(today, -HISTORY_DAYS);
   const [windowStart, setWindowStart] = useState(today);
   const [day, setDay] = useState(today);
   const [slots, setSlots] = useState<PublicSlot[] | null>(null);
@@ -52,9 +55,10 @@ export function AvailabilityBoard({ rooms, settings }: { rooms: DemoRoom[]; sett
   const bookable = (key: string) => settings.bookableWeekdays.includes(dayOfWeekOfDateKey(key));
   const boardRooms = rooms.filter((room) => !isOpenLocationRoom(room));
   const daySlots = (slots ?? []).filter((slot) => slot.dateKey === day);
+  const past = day < today;
   const shift = (amount: number) => {
     const next = addDaysToDateKey(windowStart, amount);
-    const start = next < today ? today : next;
+    const start = next < earliest ? earliest : next;
     setWindowStart(start);
     setDay(start);
   };
@@ -75,10 +79,10 @@ export function AvailabilityBoard({ rooms, settings }: { rooms: DemoRoom[]; sett
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 id="board-title" className="text-xl font-semibold text-ink">ปฏิทินห้องว่าง</h2>
-          <p className="text-sm text-ink-muted">เลือกวัน ดูว่าห้องไหนว่างช่วงไหน แล้วกดจองได้เลย</p>
+          <p className="text-sm text-ink-muted">เลือกวัน ดูว่าห้องไหนว่างช่วงไหน แล้วกดจองได้เลย · กดลูกศรซ้ายเพื่อดูการใช้ห้องที่ผ่านมา</p>
         </div>
         <div className="flex items-center gap-1">
-          <button type="button" onClick={() => shift(-DAYS)} disabled={windowStart <= today} aria-label="ช่วงก่อนหน้า"
+          <button type="button" onClick={() => shift(-DAYS)} disabled={windowStart <= earliest} aria-label="ช่วงก่อนหน้า"
             className="grid size-11 place-items-center rounded-control text-ink-muted ring-1 ring-line hover:bg-surface-sunken disabled:opacity-40"><ChevronLeft className="size-5" aria-hidden="true" /></button>
           <button type="button" onClick={() => { setWindowStart(today); setDay(today); }}
             className="min-h-11 rounded-control px-4 text-sm font-medium text-ink ring-1 ring-line hover:bg-surface-sunken">วันนี้</button>
@@ -102,14 +106,22 @@ export function AvailabilityBoard({ rooms, settings }: { rooms: DemoRoom[]; sett
               )}>
               <span className="text-xs">{key === today ? 'วันนี้' : thai(key, { weekday: 'short' })}</span>
               <span className="text-lg font-semibold leading-tight tabular-nums">{thai(key, { day: 'numeric' })}</span>
-              <span className={cn('text-xs', selected ? 'text-white/85' : 'text-ink-muted')}>{bookable(key) ? (count ? `${count} จอง` : 'ว่าง') : 'ปิด'}</span>
+              <span className={cn('text-xs', selected ? 'text-white/85' : 'text-ink-muted')}>
+                {key < today ? (count ? `ใช้ ${count}` : 'ไม่มี') : bookable(key) ? (count ? `${count} จอง` : 'ว่าง') : 'ปิด'}
+              </span>
             </button>
           );
         })}
       </div>
 
-      {/* ตรวจการจองซ้ำ: เลือกช่วงเวลาที่อยากใช้ แล้วดูทุกห้องพร้อมกันว่าชนไหม */}
-      <Card><CardBody className="p-4 sm:p-5">
+      {past && (
+        <p className="rounded-card bg-surface-sunken p-4 text-base text-ink-muted">
+          {thai(day, { dateStyle: 'full' })} ผ่านมาแล้ว แสดงการใช้ห้องที่อนุมัติหรือรออนุมัติไว้ จองย้อนหลังได้ที่หน้าจองห้อง
+        </p>
+      )}
+
+      {/* ตรวจการจองซ้ำ: เลือกช่วงเวลาที่อยากใช้ แล้วดูทุกห้องพร้อมกันว่าชนไหม (วันที่ผ่านแล้วไม่ต้องตรวจ) */}
+      {!past && <Card><CardBody className="p-4 sm:p-5">
         <fieldset>
           <legend className="text-base font-semibold text-ink">ตรวจว่าช่วงเวลาที่ต้องการชนกับการจองอื่นไหม</legend>
           <div className="mt-3 grid grid-cols-2 gap-3 sm:flex sm:items-end">
@@ -131,16 +143,16 @@ export function AvailabilityBoard({ rooms, settings }: { rooms: DemoRoom[]; sett
             {want ? `ผลการตรวจช่วง ${wantText} ของวันที่ ${thai(day, { day: "numeric", month: "long", year: "numeric" })} แสดงที่แต่ละห้องด้านล่าง` : 'ยังไม่เลือกช่วงเวลา — ด้านล่างแสดงช่วงว่างของแต่ละห้อง'}
           </p>
         </fieldset>
-      </CardBody></Card>
+      </CardBody></Card>}
 
       {error && <p role="alert" className="rounded-card bg-danger-soft p-4 text-sm text-danger">โหลดปฏิทินไม่สำเร็จ: {error}</p>}
-      {!bookable(day) && <p className="rounded-card bg-surface-sunken p-4 text-base text-ink-muted">{thai(day, { dateStyle: 'full' })} ไม่เปิดให้จองห้อง</p>}
+      {!bookable(day) && !past && <p className="rounded-card bg-surface-sunken p-4 text-base text-ink-muted">{thai(day, { dateStyle: 'full' })} ไม่เปิดให้จองห้อง</p>}
 
       <ul className="space-y-3" aria-busy={slots === null}>
         {boardRooms.map((room) => {
           const busy = daySlots.filter((slot) => slot.roomId === room.roomId);
           const free = freeWindows(busy, open, close);
-          const clash = want ? conflictingSlots({ startMin: want.start, endMin: want.end }, busy) : [];
+          const clash = want && !past ? conflictingSlots({ startMin: want.start, endMin: want.end }, busy) : [];
           const closed = room.status !== 'active' || !bookable(day);
           const bookHref = `/book?room=${encodeURIComponent(room.roomId)}&date=${day}${want && clash.length === 0 ? `&start=${hhmm(want.start)}&end=${hhmm(want.end)}` : ''}`;
           return (
@@ -151,16 +163,20 @@ export function AvailabilityBoard({ rooms, settings }: { rooms: DemoRoom[]; sett
                     <h3 className="text-lg font-semibold text-ink">{room.name}</h3>
                     <p className="flex items-center gap-1.5 text-sm text-ink-muted"><Users className="size-4 shrink-0" aria-hidden="true" />{room.code} · รองรับ {room.capacity} คน</p>
                   </div>
-                  {want && !closed && (
+                  {want && !closed && !past && (
                     clash.length === 0
                       ? <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-ok-soft px-3 py-1.5 text-sm font-semibold text-ok"><CalendarCheck2 className="size-4" aria-hidden="true" />ว่าง จองได้</span>
                       : <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-danger-soft px-3 py-1.5 text-sm font-semibold text-danger"><CalendarX2 className="size-4" aria-hidden="true" />ชน</span>
                   )}
                 </div>
 
-                <Timeline busy={busy} open={open} close={close} want={closed ? null : want} clash={clash.length > 0} />
+                <Timeline busy={busy} open={open} close={close} want={closed || past ? null : want} clash={clash.length > 0} />
 
-                {closed ? (
+                {past ? (
+                  <p className="text-base text-ink">
+                    {busy.length === 0 ? 'ไม่มีการใช้ห้อง' : `ใช้ห้อง ${busy.map((slot) => `${hhmm(slot.startMin)}–${hhmm(slot.endMin)} น.${slot.status === 'pending' ? ' (รออนุมัติ)' : ''}`).join(', ')}`}
+                  </p>
+                ) : closed ? (
                   <p className="text-base text-ink-muted">{room.status !== 'active' ? 'ปิดปรับปรุง / ไม่เปิดให้จอง' : 'วันนี้ไม่เปิดให้จอง'}</p>
                 ) : (
                   <>
