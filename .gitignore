@@ -16,3 +16,6 @@ ui-debug.log
 
 # clasp — มี Script ID ของโปรเจกต์จริง ไม่ต้องขึ้น repo
 apps-script/.clasp.json
+
+# ข้อมูลจริงที่นำเข้าครั้งเดียว (ชื่อ เบอร์โทร สแกนใบคำขอ) — push ขึ้น Apps Script ได้ แต่ห้ามขึ้น GitHub
+apps-script/*.local.gs
